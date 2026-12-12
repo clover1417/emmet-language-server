@@ -6,7 +6,8 @@
     "dev": "nodemon --watch index.ts --exec \"nr build && npm link\"",
     "build": "tsc",
     "prepublishOnly": "nr build",
-    "publish": "bumpp && npm publish"
+    "publish": "bumpp && npm publish",
+    "prepare": "tsc"
   },
   "author": "José Olórtegui <jolortegui98@gmail.com>",
   "license": "MIT",
@@ -34,5 +35,8 @@
   },
   "bin": {
     "emmet-language-server": "./dist/index.js"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }
