@@ -113,6 +113,7 @@ connection.onInitialize((params) => {
           ']', // https://docs.emmet.io/abbreviations/syntax/#custom-attributes
           '@', // https://docs.emmet.io/abbreviations/syntax/#changing-numbering-base-and-direction
           '$', // https://docs.emmet.io/abbreviations/syntax/#item-numbering-dollar
+          '%', // eg. `w100%` should expand to `width: 100%;`
           '}', // https://docs.emmet.io/abbreviations/syntax/#text
           '/', // for self-closing tags, eg. `div/` should expand to `<div />|`
 
