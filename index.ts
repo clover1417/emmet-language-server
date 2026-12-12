@@ -10,11 +10,13 @@ import {
   type FileService,
   type VSCodeEmmetConfig,
 } from '@vscode/emmet-helper'
+import { htmlData } from '@vscode/emmet-helper/lib/cjs/data'
 import fs from 'fs'
 import path from 'path'
 import util from 'util'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import {
+  CompletionItem,
   ProposedFeatures,
   TextDocumentSyncKind,
   TextDocuments,
@@ -30,6 +32,7 @@ interface GlobalConfig extends VSCodeEmmetConfig {
 }
 
 let globalConfig: GlobalConfig = {}
+let isZed = false
 
 /**
  * @see {@link https://github.com/microsoft/vscode-emmet-helper/blob/ea184b3b7d6d7ffbc1721b5ce986c8477d420127/src/test/emmetHelper.test.ts#L40-L79}
@@ -79,6 +82,7 @@ const fileService: FileService = {
 
 connection.onInitialize((params) => {
   globalConfig = params.initializationOptions || {}
+  isZed = params.clientInfo?.name.startsWith('Zed') ?? false
 
   if (globalConfig.extensionsPath?.length) {
     const absolutePaths = globalConfig.extensionsPath.map((extensionPath) =>
@@ -108,6 +112,7 @@ connection.onInitialize((params) => {
           '.', // https://docs.emmet.io/abbreviations/syntax/#id-and-class
           ']', // https://docs.emmet.io/abbreviations/syntax/#custom-attributes
           '@', // https://docs.emmet.io/abbreviations/syntax/#changing-numbering-base-and-direction
+          '$', // https://docs.emmet.io/abbreviations/syntax/#item-numbering-dollar
           '}', // https://docs.emmet.io/abbreviations/syntax/#text
           '/', // for self-closing tags, eg. `div/` should expand to `<div />|`
 
@@ -162,6 +167,49 @@ function isLanguageExcluded(editorLanguage: string) {
   return globalConfig.excludeLanguages?.includes(editorLanguage) ?? false
 }
 
+// Snippet indentation comes out as tabs, which not every client converts
+function applyIndent(items: CompletionItem[]) {
+  const preferences = globalConfig.preferences as
+    | Record<string, string>
+    | undefined
+  const indent = preferences?.['output.indent']
+  if (!indent) return
+
+  for (const { textEdit } of items) {
+    if (!textEdit) continue
+    textEdit.newText = textEdit.newText.replace(/^\t+/gm, (tabs) =>
+      indent.repeat(tabs.length),
+    )
+  }
+}
+
+// Without this, `div>p` ranks `<param>` above the abbreviation itself
+function preferTypedTag(items: CompletionItem[], document: TextDocument) {
+  const typed = items.find(
+    ({ label, textEdit }) =>
+      textEdit &&
+      'range' in textEdit &&
+      label === document.getText(textEdit.range),
+  )
+  const lastTag = typed && /[>+]([a-z][a-z0-9-]*)$/.exec(typed.label)?.[1]
+  if (!lastTag || !htmlData.tags?.includes(lastTag)) return
+
+  for (const item of items) {
+    item.filterText = typed.label
+    item.sortText = (item === typed ? '0' : '1') + item.label
+  }
+}
+
+// Zed filters by the word before the cursor, so `c#f` is looked up as `f`
+function matchZedQuery(items: CompletionItem[]) {
+  for (const item of items) {
+    const word = /[a-z0-9]#([a-z0-9]+)$/i.exec(item.filterText ?? '')?.[1]
+    if (!word) continue
+    item.filterText = word
+    item.sortText = '0'
+  }
+}
+
 connection.onCompletion((textDocumentPosition) => {
   const document = documents.get(textDocumentPosition.textDocument.uri)
 
@@ -177,7 +225,14 @@ connection.onCompletion((textDocumentPosition) => {
 
   const syntax = getSyntax(document.languageId, matchedTag)
 
-  return doComplete(document, position, syntax, globalConfig)
+  const result = doComplete(document, position, syntax, globalConfig)
+  if (result) {
+    applyIndent(result.items)
+    preferTypedTag(result.items, document)
+    if (isZed) matchZedQuery(result.items)
+  }
+
+  return result
 })
 
 connection.onRequest(
